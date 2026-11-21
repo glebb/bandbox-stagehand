@@ -268,6 +268,51 @@ if let a = amps {
             return "\(EffectSlot.amp.model(m.model)!.name.split(separator: " ").map { String($0.prefix(1)) }.joined())\(Int(m.params[0]!))/\(Int(m.params[4]!))"
         }.joined(separator: " "))
     }
+    // The rig's EQs, folded into Bass, Mid and Treble.
+    typealias F = GearMatch.Filter
+    check(abs(F.peak(hz: 750, dB: 6, q: 1).gain(at: 750) - 6) < 0.01 && abs(F.peak(hz: 750, dB: 6, q: 1).gain(at: 40)) < 0.2, "a peak: its dB at its frequency, none far off")
+    check(abs(F.lowShelf(hz: 200, dB: -6).gain(at: 30) + 6) < 0.2 && abs(F.lowShelf(hz: 200, dB: -6).gain(at: 5000)) < 0.1, "a low shelf")
+    check(abs(F.highShelf(hz: 3000, dB: 4).gain(at: 15000) - 4) < 0.3 && abs(F.highShelf(hz: 3000, dB: 4).gain(at: 100)) < 0.1, "a high shelf")
+    check(F.highPass(hz: 400).gain(at: 100) < -20 && abs(F.lowPass(hz: 3000).gain(at: 300)) < 0.1, "the cuts")
+    func eq(_ gear: String, _ knobs: [String: Double]) -> SongTonesRequest.RigItem { .init(gear: gear, knobs: knobs) }
+    let eq5 = GearMatch.filters(eq("Pedal_EQ5", ["63": -3, "250": -1, "750": -5, "2200": 2, "5700": 1]))!
+    check(eq5.count == 5 && { if case .peak(750, -5, let q) = eq5[2] { q > 0.8 && q < 1.1 } else { false } }(), "the 5-band EQ: a band a knob, by its frequency")
+    let flat = GearMatch.eqShape(["PostPedal1": eq("Pedal_EQ8", Dictionary(uniqueKeysWithValues: ["50", "100", "200", "400", "800", "1600", "3200", "6400"].map { ($0, 4.0) }))], drive: 0.5)!
+    check(flat.dB.allSatisfy { $0 > 3 && $0 < 6 }, "every band up 4 dB: about 4 dB in each of the amp's: \(flat.dB)")
+    let studio = GearMatch.filters(eq("Rack_StudioEQ", ["Bass": 1, "BassFreq": 280, "HiMid": -2.5, "HiMidFreq": 0.7, "HiMidQ": 0,
+                                                         "LoMid": -3, "LoMidFreq": 180, "LoMidQ": 1, "Treble": 2.5, "TrebleFreq": 2.4]))!
+    check(studio == [.lowShelf(hz: 280, dB: 1), .peak(hz: 180, dB: -3, q: 2), .peak(hz: 700, dB: -2.5, q: 0.7), .highShelf(hz: 2400, dB: 2.5)],
+          "the Studio EQ: shelves, and its mids by Hz and kHz with their Q: \(studio)")
+    check(GearMatch.filters(eq("Pedal_SuperDrive", ["Gain": 50])) == nil && GearMatch.eqShape(["PrePedal1": eq("Pedal_SuperDrive", [:])], drive: 0.5) == nil,
+          "a drive pedal isn't an EQ")
+    let lofi = GearMatch.eqShape(["PostPedal1": eq("Pedal_LoFiFilter", ["Mix": 50])], drive: 0.3)!.dB
+    check(lofi[0] < -8 && lofi[2] < -3 && lofi[1] > lofi[0] && lofi[1] > lofi[2], "the Lo-Fi Filter: less bass and treble, the mids kept: \(lofi)")
+    let ahead = GearMatch.eqShape(["PrePedal1": eq("Pedal_EQ5", ["5700": 6, "2200": 6])], drive: 0.9)!.dB[2]
+    let after = GearMatch.eqShape(["PostPedal1": eq("Pedal_EQ5", ["5700": 6, "2200": 6])], drive: 0.9)!.dB[2]
+    check(ahead < after * 0.7 && ahead > after * 0.4, "ahead of a driven amp an EQ counts less: \(ahead) and \(after)")
+    check(GearMatch.eqSteps([-20, 0, 1]) == [-GearMatch.most, 0, 1 / BandBoxCalibration.bandTreble], "dB to knob steps, as far as the knobs go")
+
+    func withRig(_ extra: [String: SongTonesRequest.RigItem], drive: Double = 0.5) -> SongTonesRequest.Tone {
+        var rig = ["Amp": SongTonesRequest.RigItem(gear: "Amp_MarshallPlexi", knobs: ["Gain": 60, "Bass": 50, "Mid": 50, "Treble": 50]),
+                   "Cabinet": .init(gear: "Cab_Marshall1960a_57_Cone")]
+        rig.merge(extra) { $1 }
+        return SongTonesRequest.Tone(key: "eq", program: 8, slot: 0, changes: [:], drive: drive, rig: rig)
+    }
+    let plain = GearMatch.match(template: template, tone: withRig([:]))!
+    let bright = GearMatch.match(template: template, tone: withRig(["PostPedal1": eq("Pedal_EQ5", ["63": -4, "250": -2, "750": 0, "2200": 4, "5700": 5])]))!
+    let (p, b) = (plain.blocks[3]!, bright.blocks[3]!)
+    check(p.params[1] == 50 && p.params[2] == 50 && p.params[3] == 50, "no EQ: the game's knobs as they are")
+    check(b.model == p.model && b.params[0] == p.params[0] && b.params[1]! < 30 && b.params[3]! > 70 && abs(b.params[2]! - 50) < 15,
+          "less bass, more treble: \(b.params)")
+    check(bright.note.contains("EQ Bass -") && bright.note.contains("for Pedal_EQ5"), "the note says so: \(bright.note)")
+    let level = { (m: GearMatch.Match) -> Double in
+        let blocks = template.blocks.map(KnownBlock.init).map { m.blocks[$0.slot] ?? $0 }
+        return tables(blocks)!
+    }
+    check(abs(level(bright) - level(plain)) < 0.6 && b.params[4]! < p.params[4]!, "as loud as without it: the Volume makes up for the treble")
+    let mixed = GearMatch.match(template: template, tone: withRig(["PrePedal2": eq("Pedal_LoFiFilter", [:]), "PrePedal1": .init(gear: "Pedal_Chorus")]))!
+    check(mixed.blocks[3]!.params[1]! < 50 && mixed.blocks[3]!.params[3]! < 50, "a Lo-Fi Filter: Bass and Treble down")
+
     check(warnings.isEmpty, "no warnings: \(warnings)")
     notes.forEach { print("match:", $0) }
 }

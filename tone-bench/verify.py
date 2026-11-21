@@ -7,9 +7,9 @@ take a guitar to arrive at, and measures both. They should come out equally loud
 Needs build/match-cli (Stagehand's own matching code; build it with build-match-cli.sh). The test signal
 uses the compressor and the Precision Drive, so what those two do in a tone is in the signal's level, as the
 tables have it, and not played."""
-import json, subprocess, sys, os
+import atexit, json, re, subprocess, sys, os
 from rig import session, SLOTS
-from audio import level
+from audio import level, PHRASE
 from measure import Bench
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,9 +29,14 @@ RIGS = [  # category, the game's amp, its gain, drive, cab, a pedal
 CATEGORIES = ["Clean", "Crunch", "Heavy", "Lead"]
 
 
+# Where the tables put a guitar, as Stagehand has it now (BandBoxCalibration.guitar).
+GUITAR = float(re.search(r"static let guitar = (-?[0-9.]+)", open(os.path.join(HERE, "..", "Stagehand", "Sources", "Shared", "SongTones",
+                                                                              "BandBoxCalibration.swift")).read()).group(1))
+
+
 def model_input(blocks):
     """What the tables take to reach the amp, as GearMatch.input: dB around the test signal."""
-    cal = dict(guitar=8.0, drive=[(0, 3.6), (20, 9.3), (40, 14.2), (60, 23.2), (70, 28.8), (80, 34.2), (90, 39.3), (100, 44.0)],
+    cal = dict(guitar=GUITAR, drive=[(0, 3.6), (20, 9.3), (40, 14.2), (60, 23.2), (70, 28.8), (80, 34.2), (90, 39.3), (100, 44.0)],
                lvl=[(20, -13.8), (30, -10.2), (40, -7.6), (50, -5.8), (60, -4.3), (70, -3.0), (80, -1.5), (90, -0.5), (100, 0.0)])
     def at(points, x):
         for (a, b), (c, d) in zip(points, points[1:]):
@@ -53,6 +58,7 @@ def play(bench, blocks, u):
     s.set("cab", cab["model"], cab["on"])
     u = min(max(u, -13.8), 18.0)
     if u >= 0: bench.source(100, boost=u / 0.18)
+    elif PHRASE: bench.source(100); bench.player.play(u)    # the phrase that much under the reference
     else: bench.source(max(20, 100 + u * 80 / 13.8))     # roughly; only the template of a very quiet tone gets here
     return bench.read("verify")
 
@@ -61,6 +67,7 @@ if __name__ == "__main__":
     slots = [int(x) for x in sys.argv[1:5]]
     with session() as s, open(os.path.join(HERE, "data", "verify.jsonl"), "a") as out:
         bench = Bench(s, out)
+        if bench.player: atexit.register(bench.player.stop)
         templates = {c: s.b.details(t) for c, t in zip(CATEGORIES, slots)}
         def as_json(d):
             return {"name": d["name"], "blocks": [dict(slot=k, model=b["model"], on=b["on"], params={str(p): v for p, v in b["params"].items()})

@@ -187,7 +187,8 @@ the game's tones in Helix Native:
   Clean, Vintage Drive or UK Crunch, a Rectifier US Metal, a Mark-style amp American Gain Stack, a Jazz
   Chorus Jazz Sound;
 - **its Drive**, where that amp is as saturated as the tone's `drive` asks;
-- **Bass, Mid and Treble** as the game has them, and the **cab** nearest the rig's;
+- **Bass, Mid and Treble** as the game has them, moved by the broad shape of the rig's **EQs**, and the
+  **cab** nearest the rig's;
 - **a Precision Drive** in front when the rig has a boost, overdrive, distortion or fuzz pedal, by that
   pedal's gain; without one, a Precision Drive your slot has on goes off;
 - **the amp's Volume**, set so the tone is as loud as your slot's tone was.
@@ -198,7 +199,26 @@ Checked the same way on the speaker, eleven rigs on four slots came out within 1
 for most and 2.8 dB at worst. The measurements use a test signal, not a guitar being played: how hard a
 real guitar hits the amps is an estimate (`BandBoxCalibration.guitar`), so every tone may be a little
 cleaner or dirtier than meant, all by the same amount. Played with Rocksmith once since
-(13 November 2026) it sounded right; it hasn't been compared with the game's own tones side by side. The gate, the compressor and a wah stay your slot's. Basses, acoustic tones, DIs, amps it
+(13 November 2026) it sounded right; it hasn't been compared with the game's own tones side by side.
+
+**The rig's EQs** (four in ten of the game's pedals and racks; 21 November 2026): the 5- and 8-band graphic
+EQs, the Studio Parametric and ParaGraphic EQs and the Lo-Fi Filter are read as rs-tonehost reads them for
+Helix (rearmed-mods, `tonehost/helix/gear.json`), and what they do from 60 to 250 Hz, 250 Hz to 1.5 kHz and
+1.5 to 6 kHz moves the amp's Bass, Mid and Treble, by what a step of each does in its own band on the BandBox
+as tone-bench measured it, at most 40 steps either way: the BandBox's knobs reach much less far than a game
+EQ (Bass about 4 dB over its whole range, Mid 6, Treble 14), so a strong EQ comes out milder. An EQ ahead of
+the amp counts less the harder the tone is driven, half at the most. The Volume makes up for what the knobs
+add or take in level, so an EQ doesn't make a tone louder or quieter, as in tonehost. The Lo-Fi Filter (cuts
+under 400 Hz and over 3 kHz) is folded in the same way, as Bass and Treble down; it doesn't change the cab,
+as none of the BandBox's cabs is anywhere near that narrow (most of them measured within about 10 dB of their
+loudest from 100 Hz to 4 kHz). None of this has been heard on a speaker: it is checked against the tables in the tests only.
+
+**Next, not done yet** (21 November 2026): tone-bench can now measure as rs-tonehost does, with its made-up
+guitar phrase and BS.1770 loudness in place of the guitar's idle noise and plain power; with a single test
+signal tonehost found distorted tones coming out about 6 dB off beside clean ones. That needs a cable from an
+interface's output into the guitar input, and a run on the Trio, which hasn't been done: the tables above
+are still the noise's, and `guitar` still the estimate. `tone-bench/guitar_level.py` makes `guitar` from a
+recording of your own guitar that tonehost keeps (`tone-bench/README.md` has both). The gate, the compressor and a wah stay your slot's. Basses, acoustic tones, DIs, amps it
 doesn't know and slots on Acoustic Amp, Studio Bass or Bass Amp stay as they are. It costs up to a dozen
 more writes a tone, so a song's five tones can take a few seconds to fill; the first is ready first. The
 Log says what each tone got (`match: …`).

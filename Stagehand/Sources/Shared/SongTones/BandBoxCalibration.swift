@@ -79,6 +79,8 @@ enum BandBoxCalibration {
 
     /// The tone knobs: dB a step, around the model's own setting (the mean of three amps; the bass knob does next to nothing).
     static let mid = 0.047, treble = 0.081
+    /// The same knobs in their own band (60-250 Hz, 250 Hz-1.5 kHz, 1.5-6 kHz): dB a step there, the mean of three amps.
+    static let bandBass = 0.038, bandMid = 0.059, bandTreble = 0.142
 
     /// The Precision Drive's gain in dB by its Drive, with Bright and Level at 100, and what Level and Bright take off.
     static let pedalDrive: [(knob: Double, dB: Double)] = [(0, 3.6), (20, 9.3), (40, 14.2), (60, 23.2), (70, 28.8), (80, 34.2), (90, 39.3), (100, 44.0)]

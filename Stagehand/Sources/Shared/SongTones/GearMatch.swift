@@ -11,7 +11,7 @@ import Foundation
 //   - the amp is the one of the rig's family that can be driven as hard as the tone's "drive" asks;
 //   - its Drive is where that amp is as saturated as the drive asks, with the rig's drive pedal (a
 //     Precision Drive, by the pedal's gain) in front of it if the rig has one;
-//   - Bass, Mid and Treble are the game's, and the cab the nearest to the rig's;
+//   - Bass, Mid and Treble are the game's, moved by the broad shape of the rig's EQs, and the cab the nearest to the rig's;
 //   - its Volume is what makes the tone as loud as its template was, by the same tables.
 //
 // The gate, the compressor and a wah stay the template's. A tone without a guitar amp in its rig (a bass,
@@ -157,6 +157,96 @@ enum GearMatch {
         }.max { $0.gain < $1.gain }
     }
 
+    // MARK: The rig's EQs
+
+    /// One band of an EQ: what it does at `f` Hz, in dB, as RBJ's biquads at 48 kHz have it.
+    enum Filter: Equatable {
+        case peak(hz: Double, dB: Double, q: Double)
+        case lowShelf(hz: Double, dB: Double), highShelf(hz: Double, dB: Double)
+        case highPass(hz: Double), lowPass(hz: Double)     // 12 dB an octave
+
+        func gain(at f: Double) -> Double {
+            let rate = 48000.0
+            func at(_ hz: Double) -> (c: Double, s: Double) { let w = 2 * Double.pi * min(hz, rate * 0.45) / rate; return (cos(w), sin(w)) }
+            var b: [Double], a: [Double]
+            switch self {
+            case let .peak(hz, dB, q):
+                let (c, s) = at(hz), g = pow(10, dB / 40), alpha = s / (2 * q)
+                (b, a) = ([1 + alpha * g, -2 * c, 1 - alpha * g], [1 + alpha / g, -2 * c, 1 - alpha / g])
+            case let .lowShelf(hz, dB), let .highShelf(hz, dB):
+                let (c, s) = at(hz), g = pow(10, dB / 40), alpha = s / 2 * 2.0.squareRoot(), r = 2 * g.squareRoot() * alpha
+                let sign: Double = if case .lowShelf = self { 1 } else { -1 }
+                b = [g * ((g + 1) - sign * (g - 1) * c + r), sign * 2 * g * ((g - 1) - sign * (g + 1) * c), g * ((g + 1) - sign * (g - 1) * c - r)]
+                a = [(g + 1) + sign * (g - 1) * c + r, -sign * 2 * ((g - 1) + sign * (g + 1) * c), (g + 1) + sign * (g - 1) * c - r]
+            case let .highPass(hz), let .lowPass(hz):
+                let (c, s) = at(hz), alpha = s / 2.0.squareRoot()
+                let low: Bool = if case .lowPass = self { true } else { false }
+                b = low ? [(1 - c) / 2, 1 - c, (1 - c) / 2] : [(1 + c) / 2, -(1 + c), (1 + c) / 2]
+                a = [1 + alpha, -2 * c, 1 - alpha]
+            }
+            let w = 2 * Double.pi * f / rate
+            func size(_ k: [Double]) -> Double {
+                let re = k[0] + k[1] * cos(w) + k[2] * cos(2 * w), im = -k[1] * sin(w) - k[2] * sin(2 * w)
+                return re * re + im * im
+            }
+            return 10 * log10(max(size(b), 1e-30) / max(size(a), 1e-30))
+        }
+    }
+
+    /// A game EQ's bands, from its knobs as the message has them (dB, and Hz or kHz as the game's knob is), the way
+    /// rs-tonehost reads them for Helix (rearmed-mods, tonehost/helix/gear.json "more"); nil for gear that isn't an EQ.
+    /// The 5- and 8-band graphic EQs have a band per knob named by its frequency, as wide as the bands are apart; the
+    /// Studio EQs a shelf for Bass and Treble and a peak for each mid, wide (Q 0.7) at a Q knob of 0 and narrow (2) at 1;
+    /// the Lo-Fi Filter cuts under 400 Hz and over 3 kHz whatever its knobs say.
+    static func filters(_ item: SongTonesRequest.RigItem) -> [Filter]? {
+        let gear = item.gear, k = item.knobs
+        if gear.hasPrefix("Pedal_LoFiFilter") { return [.highPass(hz: 400), .lowPass(hz: 3000)] }
+        if gear.hasPrefix("Rack_StudioEQ") || gear.hasPrefix("Rack_StudioGraphicEQ") {
+            func q(_ name: String) -> Double { k[name].map { 0.7 + 1.3 * min(max($0, 0), 1) } ?? 1 }
+            var out: [Filter] = []
+            if let dB = k["Bass"] { out.append(.lowShelf(hz: k["BassFreq"] ?? 100, dB: dB)) }
+            if let dB = k["LoMid"] { out.append(.peak(hz: k["LoMidFreq"] ?? 400, dB: dB, q: q("LoMidQ"))) }
+            if let dB = k["Mid"] { out.append(.peak(hz: (k["MidFreq"] ?? 1) * 1000, dB: dB, q: 1)) }
+            if let dB = k["HiMid"] { out.append(.peak(hz: (k["HiMidFreq"] ?? 2) * 1000, dB: dB, q: q("HiMidQ"))) }
+            if let dB = k["Treble"] { out.append(.highShelf(hz: (k["TrebleFreq"] ?? 5) * 1000, dB: dB)) }
+            return out
+        }
+        guard gear.hasPrefix("Pedal_EQ") || gear.hasPrefix("Bass_Pedal_BassEQ") else { return nil }
+        let bands = k.compactMap { name, dB in Double(name).map { (hz: $0, dB: dB) } }.sorted { $0.hz < $1.hz }
+        guard bands.count > 1 else { return nil }
+        let octaves = log2(bands.last!.hz / bands.first!.hz) / Double(bands.count - 1), r = pow(2, octaves)
+        let q = r.squareRoot() / (r - 1)
+        return bands.map { .peak(hz: $0.hz, dB: $0.dB, q: q) }
+    }
+
+    /// Where the amp's Bass, Mid and Treble work, as tone-bench measured them (BandBoxCalibration.bandBass …).
+    static let bands: [(low: Double, high: Double)] = [(60, 250), (250, 1500), (1500, 6000)]
+
+    /// What the rig's EQs do to those three bands, dB each: their response, a power mean over the band (as for a
+    /// signal even across the octaves). An EQ ahead of the amp shapes what distorts more than what comes out, so it
+    /// counts less the more the tone is driven: half at the most. nil when the rig has no EQ.
+    static func eqShape(_ rig: [String: SongTonesRequest.RigItem], drive: Double) -> (dB: [Double], gear: [String])? {
+        let eqs = rig.sorted { $0.key < $1.key }.compactMap { slot, item in
+            filters(item).map { (gear: item.gear, filters: $0, weight: slot.hasPrefix("PrePedal") ? 1 - 0.5 * target(drive: drive) : 1) }
+        }
+        guard !eqs.isEmpty else { return nil }
+        let dB = bands.map { band -> Double in
+            let points = (0 ..< 24).map { band.low * pow(band.high / band.low, (Double($0) + 0.5) / 24) }
+            return eqs.reduce(0.0) { sum, eq in
+                let power = points.map { f in pow(10, eq.filters.reduce(0.0) { $0 + $1.gain(at: f) } / 10) }
+                return sum + eq.weight * 10 * log10(power.reduce(0, +) / Double(points.count))
+            }
+        }
+        return (dB, eqs.map(\.gear))
+    }
+
+    /// How far the EQs' shape moves the amp's Bass, Mid and Treble, in knob steps: by what a step does in its own band
+    /// on the BandBox, and no more than `most` steps either way, as the BandBox's knobs reach far less than a game EQ.
+    static let most = 40.0
+    static func eqSteps(_ shape: [Double]) -> [Double] {
+        zip(shape, [BandBoxCalibration.bandBass, BandBoxCalibration.bandMid, BandBoxCalibration.bandTreble]).map { min(max($0 / $1, -most), most) }
+    }
+
     // MARK: The match
 
     /// What Match amps changes in `template` for `tone`, or nil to leave the template as it is.
@@ -213,8 +303,17 @@ enum GearMatch {
         // The amp, with the game's tone knobs, and the Volume that keeps the template's level.
         var newAmp = KnownBlock(slot: amp.slot, model: best.model, bypassed: false, params: [:])
         newAmp.params[0] = Float(best.drive)
+        // The rig's EQs, folded in: their broad shape onto the same three knobs. The Volume below makes up for what the
+        // knobs change in level (BandBoxCalibration.mid, treble), so an EQ doesn't make a tone louder or quieter.
+        let eq = eqShape(tone.rig, drive: drive)
+        let steps = eq.map { eqSteps($0.dB) } ?? [0, 0, 0]
         for (id, name) in [(UInt8(1), "Bass"), (2, "Mid"), (3, "Treble")] {
-            newAmp.params[id] = Float(min(max(rigAmp.knobs[name] ?? defaults[Int(id)], 0), 100).rounded())
+            let knob = min(max(rigAmp.knobs[name] ?? defaults[Int(id)], 0), 100)
+            newAmp.params[id] = Float(min(max(knob + steps[Int(id) - 1], 0), 100).rounded())
+        }
+        if let eq {
+            picked.append("EQ " + zip(["Bass", "Mid", "Treble"], steps).map { "\($0) \(String(format: "%+.0f", $1))" }.joined(separator: " ")
+                          + " for " + eq.gear.joined(separator: ", "))
         }
         newAmp.params[4] = 50
         guard let at50 = level(amp: newAmp, cab: newCab, input: u) else { return nil }
