@@ -83,7 +83,10 @@ reference does (`cable.py`); with the noise the two scales have nothing in commo
 
 Checked without a speaker only (21 November 2026): `phrase.py check` against `tone_level.h`, `guitar_level.py` on
 made-up recordings (the reference with pauses: 0 dB; with a stretch 3 dB louder: +1.8, the power mean). `cable.py`,
-the player and the phrase runs haven't been run: no BandBox was connected.
+the player and the phrase runs haven't been run: no cable into the guitar input yet. On the Trio (27 November
+2026) the noise runs still work after these changes, `cabs` and `reference` through to the channel put back; the
+first one's USB feed was silent for its first minute and the next one's wasn't, and the reference read 0.03 dB apart
+three times over.
 
 ## The runs (with the guitar's noise)
 
