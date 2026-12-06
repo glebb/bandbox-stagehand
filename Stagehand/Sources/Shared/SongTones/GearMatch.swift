@@ -9,10 +9,11 @@ import Foundation
 // out over its Drive and its input, and what the Volume knob, the cabs and the pedals add. From that:
 //
 //   - the amp is the one of the rig's family that can be driven as hard as the tone's "drive" asks;
-//   - its Drive is where that amp is as saturated as the drive asks, with the rig's drive pedal (a
-//     Precision Drive, by the pedal's gain) in front of it if the rig has one;
+//   - its Drive is where that amp, with the guitar alone, is as saturated as the drive asks; the rig's drive pedal (a
+//     Precision Drive, by the pedal's gain) goes in front of it if the rig has one, and a heavy tone always gets one;
 //   - Bass, Mid and Treble are the game's, moved by the broad shape of the rig's EQs, and the cab the nearest to the rig's;
-//   - its Volume is what makes the tone as loud as its template was, by the same tables.
+//   - its Volume is what makes the tone as loud as its template played: by the same tables, a tone cleaner than its
+//     template a little quieter (it peaks where the template is flat) and a dirtier one louder, and a driven tone a little quieter.
 //
 // The gate, the compressor and a wah stay the template's. A tone without a guitar amp in its rig (a bass,
 // an acoustic through a DI) or on a template without one stays as it is.
@@ -56,15 +57,36 @@ enum GearMatch {
     /// doesn't follow at all. Read over 8 dB around `input`.
     static func saturation(_ model: UInt16, drive: Double, input: Double) -> Double? {
         let inputs = BandBoxCalibration.inputs
+        let input = min(max(input, inputs[0]), inputs[inputs.count - 1])     // past the tables, as at their end
         let low = max(input - 4, inputs[0]), high = min(input + 4, inputs[inputs.count - 1])
         guard high > low, let a = output(model, drive: drive, input: low), let b = output(model, drive: drive, input: high) else { return nil }
         return min(max(1 - (b - a) / (high - low), 0), 1)
     }
 
-    /// How saturated a tone should be for the message's drive (0-1: clean below 1/3, crunch to 2/3, heavy above).
+    /// How saturated a tone should be for the message's drive (0-1: clean below 1/3, crunch to 2/3, heavy above), with
+    /// the guitar alone into the amp. Played (27 November 2026), crunch and heavy tones came out too clean at 0.72 and 0.97
+    /// for 2/3 and 1: the test signal's saturation runs ahead of what a guitar hears as distortion, most of all at the top.
     static func target(drive: Double) -> Double {
-        value([(0, 0.05), (1.0 / 3, 0.3), (2.0 / 3, 0.72), (1, 0.97)], at: min(max(drive, 0), 1))
+        value([(0, 0.05), (1.0 / 3, 0.3), (2.0 / 3, 0.8), (1, 1)], at: min(max(drive, 0), 1))
     }
+
+    /// The Precision Drive a heavy tone gets in front of its amp whatever its rig has, as a player of the BandBox would
+    /// put it there: the amps alone don't get as heavy as the game's high-gain tones. nil for a tone that isn't heavy.
+    static func heavyBoost(drive: Double) -> Double? {
+        drive > 2.0 / 3 ? 25 + 90 * (min(drive, 1) - 2.0 / 3) : nil
+    }
+
+    /// How much quieter than its slot a driven tone is set, in dB: none for a clean tone (drive 1/3 and under), this much
+    /// at drive 1, in a line between. By ear, not measured: played with Rocksmith (27 November 2026), driven tones at their
+    /// slot's level by the tables came out a little too loud. The phrase runs (tone-bench) are the way to measure it.
+    static let drivenTrim = 3.0
+
+    /// How much louder a tone plays than the tables say beside one more saturated, in dB a unit of saturation (0-1): the
+    /// test signal is steady, and a cleaner amp's notes peak and die away where a saturated one holds them flat. rs-tonehost
+    /// found about 6 dB between clean and distorted tones levelled with a single test signal; on the BandBox, Kaleo's No Good
+    /// lead overdrive (UK Crunch 33) on a High Gain Lead slot played too loud (27 November 2026).
+    static let played = 6.0
+    static func trim(drive: Double) -> Double { drivenTrim * min(max((drive - 1.0 / 3) / (2.0 / 3), 0), 1) }
 
     /// What reaches the amp, in dB around the bench's test signal: a guitar, raised by the compressor's
     /// Output and the Precision Drive if they are on. (What the compressor takes off a loud note isn't in it.)
@@ -224,10 +246,10 @@ enum GearMatch {
 
     /// What the rig's EQs do to those three bands, dB each: their response, a power mean over the band (as for a
     /// signal even across the octaves). An EQ ahead of the amp shapes what distorts more than what comes out, so it
-    /// counts less the more the tone is driven: half at the most. nil when the rig has no EQ.
+    /// counts less the more the tone is driven: a fifth at the most, as the amp's tone knobs come after it. nil when the rig has no EQ.
     static func eqShape(_ rig: [String: SongTonesRequest.RigItem], drive: Double) -> (dB: [Double], gear: [String])? {
         let eqs = rig.sorted { $0.key < $1.key }.compactMap { slot, item in
-            filters(item).map { (gear: item.gear, filters: $0, weight: slot.hasPrefix("PrePedal") ? 1 - 0.5 * target(drive: drive) : 1) }
+            filters(item).map { (gear: item.gear, filters: $0, weight: slot.hasPrefix("PrePedal") ? 1 - 0.8 * target(drive: drive) : 1) }
         }
         guard !eqs.isEmpty else { return nil }
         let dB = bands.map { band -> Double in
@@ -262,28 +284,33 @@ enum GearMatch {
         var blocks: [Int: KnownBlock] = [:]
         var picked: [String] = []
 
-        // The drive pedal: the rig's, as a Precision Drive; with none, a Precision Drive the template has on goes off.
+        // The drive pedal: the rig's, as a Precision Drive, and at least the heavy boost on a heavy tone; with neither, a
+        // Precision Drive the template has on goes off. It comes on top of the amp's own Drive, which is picked below for
+        // the guitar alone: the pedal adds its gain as the rig's does, it doesn't take the amp's place.
         var newDistortion = distortion
-        if let pedal = pedal(tone.rig) {
-            let knob = pedal.hard ? 30 + 0.4 * pedal.gain : 10 + 0.3 * pedal.gain
+        let rigPedal = pedal(tone.rig)
+        let rigKnob = rigPedal.map { $0.hard ? 30 + 0.4 * $0.gain : 10 + 0.3 * $0.gain }
+        if let knob = [rigKnob, heavyBoost(drive: drive)].compactMap({ $0 }).max() {
+            let bright = rigPedal?.tone ?? distortion.flatMap { $0.model == precisionDrive ? $0.params[1].map(Double.init) : nil } ?? 50
             newDistortion = KnownBlock(slot: EffectSlot.distortion.rawValue, model: precisionDrive, bypassed: false,
-                                       params: [0: Float(knob.rounded()), 1: Float((pedal.tone ?? 50).rounded()), 2: 100])
-            picked.append("Precision Drive \(Int(knob.rounded())) for \(pedal.gear)")
+                                       params: [0: Float(knob.rounded()), 1: Float(bright.rounded()), 2: 100])
+            picked.append("Precision Drive \(Int(knob.rounded())) for " + (rigPedal.map { knob == rigKnob ? $0.gear : "\($0.gear), heavy" } ?? "heavy"))
         } else if let d = distortion, d.model == precisionDrive, !d.bypassed {
             newDistortion?.bypassed = true
             picked.append("Precision Drive off")
         }
         if let d = newDistortion, d != distortion { blocks[d.slot] = d }
         let u = input(compressor: compressor, distortion: newDistortion)
+        let alone = input(compressor: compressor, distortion: nil)
 
-        // The amp of the family, and the Drive, that is as saturated as the tone's drive asks. Where a
+        // The amp of the family, and the Drive, that is as saturated as the tone's drive asks with the guitar alone. Where a
         // stretch of the knob does as well (a clean amp is clean all the way), the game's own gain decides.
         let wanted = target(drive: drive)
         let gain = min(max(rigAmp.knobs["Gain"] ?? rigAmp.knobs.filter { $0.key.hasPrefix("Loudness") }.values.max() ?? 50, 0), 100)
         var best: (model: UInt16, drive: Double, error: Double)?
         // A heavy tone tries the family's hottest amp first, the others its cleanest.
         for model in drive >= 2.0 / 3 ? family.amps.reversed() : family.amps {
-            let errors = (0 ... 100).compactMap { d in saturation(model, drive: Double(d), input: u).map { (Double(d), abs($0 - wanted)) } }
+            let errors = (0 ... 100).compactMap { d in saturation(model, drive: Double(d), input: alone).map { (Double(d), abs($0 - wanted)) } }
             guard let least = errors.map(\.1).min() else { continue }
             let knob = errors.filter { $0.1 <= least + 0.03 }.min { abs($0.0 - gain) < abs($1.0 - gain) }!.0
             if best == nil || least < best!.error - 0.05 { best = (model, knob, least) }    // a hotter amp only if clearly nearer
@@ -317,7 +344,12 @@ enum GearMatch {
         }
         newAmp.params[4] = 50
         guard let at50 = level(amp: newAmp, cab: newCab, input: u) else { return nil }
-        let volume = inverse(BandBoxCalibration.volume.map { ($0.knob, $0.dB) }, of: was - at50)
+        // A tone cleaner than its slot plays louder than the tables say, a dirtier one quieter: as loud as the slot played.
+        let uWas = input(compressor: compressor, distortion: distortion)
+        let lift = saturation(best.model, drive: best.drive, input: u).flatMap { now in
+            saturation(amp.model, drive: Double(amp.params[0] ?? Float(ampDefaults[amp.model]?[0] ?? 50)), input: uWas).map { played * (now - $0) }
+        } ?? 0
+        let volume = inverse(BandBoxCalibration.volume.map { ($0.knob, $0.dB) }, of: was - at50 + lift - trim(drive: drive))
         newAmp.params[4] = Float(min(max(volume, 5), 100).rounded())
         blocks[amp.slot] = newAmp
 

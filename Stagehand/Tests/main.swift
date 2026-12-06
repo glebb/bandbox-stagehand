@@ -209,6 +209,14 @@ if let a = amps {
         return GearMatch.level(amp: b(.amp)!, cab: b(.cab), input: GearMatch.input(compressor: b(.compressor), distortion: b(.distortion)))
     }
     let was = template.blocks.map(KnownBlock.init)
+    func saturation(_ blocks: [KnownBlock]) -> Double {
+        func b(_ slot: EffectSlot) -> KnownBlock? { blocks.first { $0.slot == slot.rawValue } }
+        return GearMatch.saturation(b(.amp)!.model, drive: Double(b(.amp)!.params[0]!), input: GearMatch.input(compressor: b(.compressor), distortion: b(.distortion)))!
+    }
+    /// The level the tables should give a match: the template's, as it played beside the match, less the driven trim.
+    func expected(_ blocks: [KnownBlock], drive: Double) -> Double {
+        tables(was)! + GearMatch.played * (saturation(blocks) - saturation(was)) - GearMatch.trim(drive: drive)
+    }
     let off = ScratchPlan.target(template: template, tone: a.tones[0], warnings: &warnings)
     check(off.first { $0.slot == 3 }?.model == 0x0306, "Match amps off: the template's amp")
     let heavy = ScratchPlan.target(template: template, tone: a.tones[0], matchAmp: true, warnings: &warnings, notes: &notes)
@@ -217,10 +225,15 @@ if let a = amps {
     check(GearMatch.saturation(heavyAmp.model, drive: Double(heavyAmp.params[0]!), input: GearMatch.input(compressor: nil, distortion: nil))! > 0.8,
           "driven hard")
     check(heavyAmp.params[2] == 30 && heavyAmp.params[1] == 67, "the game's Mid, the model's own Bass")
-    check(heavy.first { $0.slot == 2 }!.bypassed, "no pedal in the rig: the template's Precision Drive goes off")
+    let boost = heavy.first { $0.slot == 2 }!
+    check(!boost.bypassed && boost.model == 0x04 && boost.params[0] == Float(GearMatch.heavyBoost(drive: 0.9)!.rounded()) && boost.params[1] == 50,
+          "no pedal in the rig, but heavy: a Precision Drive in front, the template's Bright: \(boost.params)")
+    check(GearMatch.heavyBoost(drive: 0.6) == nil && GearMatch.heavyBoost(drive: 1)! > GearMatch.heavyBoost(drive: 0.7)!, "only a heavy tone, more the heavier")
     check(heavy.first { $0.slot == 4 } == was.first { $0.slot == 4 }, "no cab in the rig: the template's")
-    check(abs(tables(heavy)! - tables(was)!) < 0.6, "as loud as the template: \(tables(heavy)!) and \(tables(was)!)")
-    check(notes.count == 1 && notes[0].contains("Amp_CA100") && notes[0].contains("Precision Drive off"), "what was picked: \(notes)")
+    check(abs(tables(heavy)! - expected(heavy, drive: 0.9)) < 0.6 && saturation(heavy) > saturation(was),
+          "as loud as the template played, less the driven trim: \(tables(heavy)!) and \(expected(heavy, drive: 0.9))")
+    check(GearMatch.trim(drive: 0.3) == 0 && GearMatch.trim(drive: 1) == GearMatch.drivenTrim, "no trim for a clean tone")
+    check(notes.count == 1 && notes[0].contains("Amp_CA100") && notes[0].contains("for heavy"), "what was picked: \(notes)")
 
     let clean = ScratchPlan.target(template: template, tone: a.tones[1], matchAmp: true, warnings: &warnings, notes: &notes)
     let cleanAmp = clean.first { $0.slot == 3 }!
@@ -229,7 +242,8 @@ if let a = amps {
     check(clean.first { $0.slot == 4 }?.model == cab("TR65 2x12") && clean.first { $0.slot == 4 }?.bypassed == false, "the rig's cab, still on")
     let pedal = clean.first { $0.slot == 2 }!
     check(pedal.model == 0x04 && !pedal.bypassed && pedal.params == [0: 22, 1: 70, 2: 100], "the rig's drive pedal, by its gain and tone")
-    check(abs(tables(clean)! - tables(was)!) < 0.6 || cleanAmp.params[4] == 100, "as loud as the template, or the Volume at its end")
+    check(abs(tables(clean)! - expected(clean, drive: 0.1)) < 0.6 || cleanAmp.params[4] == 100, "as loud as the template played, or the Volume at its end")
+    check(expected(clean, drive: 0.1) < tables(was)! - 1, "cleaner than its template: quieter by the tables")
     let edits = ScratchPlan.edits(from: was, to: clean)
     check(edits.contains(.model(slot: 4, model: cab("TR65 2x12")!)) && !edits.contains { if case .bypass(slot: 4, _, _, _) = $0 { true } else { false } },
           "a cab is one write, op 03")
@@ -289,7 +303,7 @@ if let a = amps {
     check(lofi[0] < -8 && lofi[2] < -3 && lofi[1] > lofi[0] && lofi[1] > lofi[2], "the Lo-Fi Filter: less bass and treble, the mids kept: \(lofi)")
     let ahead = GearMatch.eqShape(["PrePedal1": eq("Pedal_EQ5", ["5700": 6, "2200": 6])], drive: 0.9)!.dB[2]
     let after = GearMatch.eqShape(["PostPedal1": eq("Pedal_EQ5", ["5700": 6, "2200": 6])], drive: 0.9)!.dB[2]
-    check(ahead < after * 0.7 && ahead > after * 0.4, "ahead of a driven amp an EQ counts less: \(ahead) and \(after)")
+    check(ahead < after * 0.4 && ahead > after * 0.15, "ahead of a driven amp an EQ counts less: \(ahead) and \(after)")
     check(GearMatch.eqSteps([-20, 0, 1]) == [-GearMatch.most, 0, 1 / BandBoxCalibration.bandTreble], "dB to knob steps, as far as the knobs go")
 
     func withRig(_ extra: [String: SongTonesRequest.RigItem], drive: Double = 0.5) -> SongTonesRequest.Tone {

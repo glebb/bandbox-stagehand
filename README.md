@@ -186,12 +186,22 @@ the game's tones in Helix Native:
   Crunch or British Lead, Fender-style American Clean, Yellow Tweed or Vintage Drive, Vox-style American
   Clean, Vintage Drive or UK Crunch, a Rectifier US Metal, a Mark-style amp American Gain Stack, a Jazz
   Chorus Jazz Sound;
-- **its Drive**, where that amp is as saturated as the tone's `drive` asks;
+- **its Drive**, where that amp, with the guitar alone, is as saturated as the tone's `drive` asks;
 - **Bass, Mid and Treble** as the game has them, moved by the broad shape of the rig's **EQs**, and the
   **cab** nearest the rig's;
 - **a Precision Drive** in front when the rig has a boost, overdrive, distortion or fuzz pedal, by that
-  pedal's gain; without one, a Precision Drive your slot has on goes off;
-- **the amp's Volume**, set so the tone is as loud as your slot's tone was.
+  pedal's gain, and on every heavy tone (`drive` over 2/3: 30 at 0.72, 55 at 1), on top of the amp's Drive;
+  without either, a Precision Drive your slot has on goes off;
+- **the amp's Volume**, set so the tone is as loud as your slot's tone was, a driven tone up to 3 dB quieter,
+  and a tone cleaner than its slot quieter still (6 dB for the whole way from clean to saturated, as rs-tonehost
+  found): its notes peak where the slot's are flat, so at the same measured level it plays louder.
+
+Played with Rocksmith on 27 November 2026, driven tones came out too clean and a little too loud (AC/DC's
+Back in Black close, Skid Row's 18 and Life far too clean: British Lead 79 and no pedal). Since then heavy
+tones get the Precision Drive, crunch and heavy ask more of the amp, an EQ ahead of a driven amp moves its
+knobs less (a fifth at the most), and the trim above, all by ear rather than measured: 18 and Life's
+distortion is now British Lead 88 with a Precision Drive at 30. The next tone heard too loud was Kaleo's No Good lead overdrive (UK
+Crunch 33) on a High Gain Lead slot, which the cleaner-than-its-slot rule now takes 3 dB down.
 
 The last two come from measurements of a BandBox Trio (`tone-bench/`, `BandBoxCalibration.swift`): what
 each amp puts out over its Drive and its input, and what the Volume knob, the cabs and the pedals add.
