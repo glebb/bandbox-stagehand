@@ -263,6 +263,15 @@ direct monitor doesn't touch it (checked: it still played). Master volume and 0x
 silence the computer's sound along with the guitar, so they're no use for a DI that still plays
 the computer. Stagehand's DI screen does exactly this, with Dry (the Bypassed tone) as a separate switch.
 
+**Separate tracks, 0x3182 (verified on a Trio, 2026-12-20, Mac over USB-C, output to PC, guitar in
+input 3, its idle noise as the signal):** the SET is confirmed by an EVENT and reads back; the Mac
+still sees 4 inputs and 2 outputs. **00**: input 3 on USB 1 and 2, identical, 3 and 4 silent. **01**:
+input 3 on USB 3 alone, 1, 2 and 4 silent. The level is the same either way and follows the tone
+(US Metal, its gate on the noise, −81.5 dBFS; Bypassed −71.4 dBFS, in both), so the separate
+track is after the tone, not a dry feed. The JBL app shows the toggle only for recordings to the
+phone or a drive; the speaker takes it with PC too. Stagehand's DI screen has it as Separate tracks.
+Input 1's channel with it on (USB 1, by the pattern) hasn't been tried.
+
 ## Not mapped yet
 Things in the JBL app that haven't been captured. `capture-app-features.sh <area>` has prompts for each:
 - **Pitch shifter**: probably 0x30c1 (above); confirm and check the ±5 ends.

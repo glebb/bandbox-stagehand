@@ -484,7 +484,8 @@ struct StemScreen: View {
 
 /// The DI: the guitar goes to the computer over USB-C and the speaker doesn't play it, while what the
 /// computer plays still comes out of the speaker, at the volume on the right. Dry plays the Bypassed
-/// tone, for a computer that wants the guitar as it comes in.
+/// tone, for a computer that wants the guitar as it comes in. Separate tracks gives each input its own
+/// USB channel, for a computer that takes two guitars.
 struct DIScreen: View {
     @EnvironmentObject private var client: BandBoxClient
     @EnvironmentObject private var assignments: ToneAssignments
@@ -520,6 +521,20 @@ struct DIScreen: View {
                 }
             }
             .frame(width: 150)
+
+            // For two guitars into the computer: off, both share USB 1 and 2 and can't be told apart.
+            let tracks = client.separateTracks ?? false
+            SwitchPad(on: tracks, action: { if client.supportsDI { client.setSeparateTracks(!tracks) } }) {
+                VStack(spacing: 8) {
+                    Text("Separate tracks").font(.system(size: 20, weight: .medium))
+                    Text(tracks ? "Each input on its own USB channel" : "Inputs mixed on USB 1 and 2")
+                        .font(.system(size: 12))
+                        .opacity(0.8)
+                }
+                .multilineTextAlignment(.center)
+            }
+            .frame(width: 150)
+            .opacity(client.supportsDI ? 1 : 0.4)
 
             VolumeColumn(title: playbackTitle, level: client.streamVolume) {
                 client.changeChannelVolume(BandBoxClient.streamChannel, by: $0)

@@ -394,6 +394,11 @@ do {
           == [0x00, 0xDD, 0x02, 0x00, 0x01, 0x00, 0x05, 0x00, 0x80, 0x31, 0x01, 0x00, 0x02], "output to the computer: SET 0x3180 = 02")
     check([UInt8](BandBoxProtocol.set(Property.directMonitor, [0]))
           == [0x00, 0xDD, 0x02, 0x00, 0x01, 0x00, 0x05, 0x00, 0x87, 0x31, 0x01, 0x00, 0x00], "direct monitor off: SET 0x3187 = 00")
+    check([UInt8](BandBoxProtocol.set(Property.separateTracks, [1]))
+          == [0x00, 0xDD, 0x02, 0x00, 0x01, 0x00, 0x05, 0x00, 0x82, 0x31, 0x01, 0x00, 0x01], "separate tracks on: SET 0x3182 = 01")
+    let tracks = BandBoxProtocol.records([0x00, 0x00, 0x82, 0x31, 0x01, 0x00, 0x01])
+    check(tracks.records.map(\.id) == [Property.separateTracks] && tracks.records[0].value == [0x01],
+          "a GET reply with separate tracks on")
     check(USBStatus(0x87).hasComputer && USBStatus(0x87).source == .computer, "plugged in, USB audio: a computer")
     check(USBStatus(0x83).plugged && !USBStatus(0x83).hasComputer && USBStatus(0x83).source == .usbDrive, "a USB drive isn't a computer")
     check(!USBStatus(0x07).plugged && !USBStatus(0x07).hasComputer, "nothing plugged in")

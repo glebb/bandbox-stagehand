@@ -101,6 +101,13 @@ drag), tap the dots, or use ← / →.
    as the speaker was before, the Mac's input was silent even with the guitar playing, so off
    DI the computer gets no guitar at all. Dry hasn't been tried. The commands come from the JBL
    app (see [app-teardown.md](app-teardown.md)), and the screen shows what the speaker reports back.
+   **Separate tracks** gives each input its own USB channel, for a computer that takes two guitars
+   (Rocksmith with a player on each, say): off, every input shares USB inputs 1 and 2, and two
+   guitars can't be told apart. On also sends the output to the computer, as the USB inputs are
+   silent otherwise; it doesn't touch DI, so the speaker still plays the guitars unless DI is on.
+   Both ways the computer gets the guitar after its tone: it isn't a dry feed (that's Dry).
+   **Tried on a Trio** (2026-12-20, a Mac over USB-C): with it on, input 3 moved from USB 1 and 2
+   to USB 3 alone, at the same level and following the tone as before.
    **Known issue, not Stagehand's**: as a Mac's sound card the BandBox stalls for about 50 ms
    every 5–25 seconds, which you hear in Rocksmith. Its USB input now and then doesn't answer
    (macOS's `usbaudiod` logs `transaction status error: 0xe00002ed`, "not responding"), and macOS

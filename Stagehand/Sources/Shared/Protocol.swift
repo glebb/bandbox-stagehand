@@ -42,6 +42,9 @@ enum Property {
     static let tunerChromatic: UInt16 = 0x3107    // 01: the tuner is chromatic, any note; 00: guitar strings
     static let chromaticFeed: UInt16 = 0x3108     // chromatic mode's live readings (ChromaticReading)
     static let outputLocation: UInt16 = 0x3180    // where the speaker sends what it records (OutputLocation)
+    /// Separate tracks: 01 each input on a USB channel of its own (input 3 on USB 3), 00 the inputs on
+    /// USB 1 and 2. Both after the tone: it isn't a dry feed. Tried on a Trio, 2026-12-20.
+    static let separateTracks: UInt16 = 0x3182
     /// Direct monitor, the JBL app's Output page with "PC" picked: 01 the speaker plays the inputs it
     /// sends to the computer, 00 it doesn't (the DI). What the computer plays is a music source, not an input.
     static let directMonitor: UInt16 = 0x3187

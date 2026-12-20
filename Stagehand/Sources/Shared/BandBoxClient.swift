@@ -53,6 +53,9 @@ final class BandBoxClient: NSObject, ObservableObject {
     /// Direct monitor (0x3187): the speaker plays the inputs it sends to the computer. Off, with the
     /// output on the computer, is the DI (isDI).
     @Published private(set) var directMonitor: Bool?
+    /// Separate tracks (0x3182): each input on its own USB channel, so a computer can tell two
+    /// guitars apart; off, the inputs share USB 1 and 2.
+    @Published private(set) var separateTracks: Bool?
     @Published private(set) var outputLocation: OutputLocation?
     @Published private(set) var usb: USBStatus?
     /// The music source playing; the computer's sound is one, at channel 4's volume (streamVolume).
@@ -193,6 +196,22 @@ final class BandBoxClient: NSObject, ObservableObject {
         }
         if !on { locationBeforeDI = nil }
         send(BandBoxProtocol.get([Property.outputLocation, Property.directMonitor]))
+    }
+
+    /// Each input on its own USB channel (input 1 on USB 1, input 3 on USB 3), for a computer that
+    /// takes two guitars, such as Rocksmith with a player on each. On sends the output to the
+    /// computer too, as the USB inputs are silent otherwise; off leaves the output where it is.
+    /// Independent of the DI: the speaker still plays the inputs unless DI is on.
+    func setSeparateTracks(_ on: Bool) {
+        guard link == .connected else { return }
+        if on, outputLocation != .computer {
+            outputLocation = .computer
+            send(BandBoxProtocol.set(Property.outputLocation, [OutputLocation.computer.rawValue]), "output to the computer")
+        }
+        separateTracks = on
+        send(BandBoxProtocol.set(Property.separateTracks, [on ? 1 : 0]),
+             on ? "separate tracks: each input on its own USB channel" : "separate tracks off: the inputs on USB 1 and 2")
+        send(BandBoxProtocol.get([Property.outputLocation, Property.separateTracks]))
     }
 
     /// The factory tone with no amp, cab or pedals: the guitar as it comes in.
@@ -497,6 +516,8 @@ final class BandBoxClient: NSObject, ObservableObject {
             streamVolume = Int(r.value[0])
         case Property.directMonitor where !r.value.isEmpty:
             directMonitor = r.value[0] == 1
+        case Property.separateTracks where !r.value.isEmpty:
+            separateTracks = r.value[0] == 1
         case Property.outputLocation where !r.value.isEmpty:
             outputLocation = OutputLocation(rawValue: r.value[0])
         case Property.usbStatus where !r.value.isEmpty:
@@ -609,7 +630,8 @@ final class BandBoxClient: NSObject, ObservableObject {
         send(BandBoxProtocol.set(Self.guitarChannels.map { PropertyRecord(id: Property.pickupQuery, value: [UInt8($0)]) }))
         // The DI and the computer's sound, in a GET of their own: a speaker that doesn't know one leaves it out.
         send(BandBoxProtocol.get([Property.capabilities, Property.usbStatus, Property.outputLocation,
-                                  Property.directMonitor, Property.musicSource, Property.musicMuted]))
+                                  Property.directMonitor, Property.separateTracks, Property.musicSource,
+                                  Property.musicMuted]))
     }
 
     // MARK: Discovery
@@ -694,6 +716,7 @@ final class BandBoxClient: NSObject, ObservableObject {
         stemTypes = [:]
         stemLevels = [:]
         directMonitor = nil
+        separateTracks = nil
         outputLocation = nil
         usb = nil
         musicSource = nil
